@@ -143,9 +143,9 @@ func printScreen() {
 	for _, g := range ghosts {
 		moveCursor(g.position.row, g.position.col)
 		if g.status == GhostStatusNormal {
-			fmt.Printf(cfg.Ghost)
+			fmt.Print(cfg.Ghost)
 		} else if g.status == GhostStatusBlue {
-			fmt.Printf(cfg.GhostBlue)
+			fmt.Print(cfg.GhostBlue)
 		}
 	}
 	ghostsStatusMx.RUnlock()
