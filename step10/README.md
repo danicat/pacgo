@@ -26,7 +26,7 @@ To enable the pill swallowing by pacman we should add another case in the `moveP
 case 'X':
 	score += 10
 	removeDot(player.row, player.col)
-	go processPill()
+	processPill()
 ```
 Where `X` is the pill config character. 
 
@@ -60,82 +60,79 @@ The `printScreen` func should be updated as well to support printing ghost of bo
 
 ```go
 for _, g := range ghosts {
-		moveCursor(g.position.row, g.position.col)
-		if g.status == GhostStatusNormal {
-			fmt.Printf(cfg.Ghost)
-		} else if g.status == GhostStatusBlue {
-			fmt.Printf(cfg.GhostBlue)
-		}
+	moveCursor(g.position.row, g.position.col)
+	if g.status == GhostStatusNormal {
+		fmt.Print(cfg.Ghost)
+	} else if g.status == GhostStatusBlue {
+		fmt.Print(cfg.GhostBlue)
 	}
+}
 ```
 
 The last thing that has left is the `processPill` func we added just before. This func should change all Ghosts' status to `Blue` for the defined period by the `PillDurationSecs` config.
-For the pill processing  we are going to use a `Timer` from the ['time' package](https://golang.org/pkg/time/). We will use the `NewTimer` func which creates a new Timer that will send the current time on its channel after at least the specified duration.
-
-The processPill code changes all ghosts' statuses to `GhostStatusBlue`, then it blocks for `PillDurationSecs` and then changes back all ghosts' statuses back to `GhostStatusNormal`.
+For the pill processing we are going to use a `Timer` from the [`time` package](https://pkg.go.dev/time). We will use `time.AfterFunc`, which schedules a callback function to run in its own goroutine after the specified duration and returns a `*time.Timer` that we can stop if needed.
 
 ```go
 var pillTimer *time.Timer
 
 func processPill() {
-	for _, g := range ghosts {
-		g.status = GhostStatusBlue
-	}
-	pillTimer = time.NewTimer(time.Second * cfg.PillDurationSecs)
-	<-pillTimer.C
-    for _, g := range ghosts {
-		g.status = GhostStatusNormal
-    }
+	updateGhosts(ghosts, GhostStatusBlue)
+	pillTimer = time.AfterFunc(time.Second*cfg.PillDurationSecs, func() {
+		updateGhosts(ghosts, GhostStatusNormal)
+	})
 }
 ```
 
 ## Task 03: Support simultaneous pill swallowing
-The `processPill` function we discussed just before has a simple issue. Imagine what can happen if pacman tries to swallow a power-up pill while another pill is still active! Currently, with the proposed `processPill` function, when a second pill is being swallowed by the pacman, while the first on is still active, when the 1st pill's effect ends (after PillDurationSecs) all ghosts will turn back to Normal. In order to overcome this, we should check if a pill is already active by checking the timer and then stopping it and re-initializing it if it's already active.
+The `processPill` function we discussed just before has a simple issue. Imagine what can happen if pacman tries to swallow a power-up pill while another pill is still active! When the first pill's timer expires, all ghosts would turn back to `Normal` even though the second pill should still be active.
+
+In order to overcome this, we stop any active timer before scheduling a new one. Using `time.AfterFunc` instead of blocking a goroutine on `<-pillTimer.C` is important here: `time.Timer.Stop()` cancels a timer without closing its channel `C`, so a goroutine blocked on `<-pillTimer.C` would wait forever and leak as an orphaned goroutine. With `time.AfterFunc`, stopping the timer cleanly cancels the pending callback with no blocked goroutine left behind.
+
+## Task 04: Avoiding Race Conditions and Deadlocks
+There are two concurrency hazards we need to guard against:
+
+1. **Shared timer races and stale callbacks**: `pillTimer` is shared across calls to `processPill` and the timer callback goroutine. Reading or writing `pillTimer` outside a mutex causes a data race. In addition, if an earlier timer fires right as a second pill is swallowed, its callback could run after the new timer is installed and reset the ghosts too early.
+
+To prevent both issues, we guard `pillTimer` and a `pillGeneration` counter with `pillMx` (`sync.Mutex`), and use `defer pillMx.Unlock()` so the lock is always released:
 
 ```go
 var pillTimer *time.Timer
-
-func processPill() {
-	updateGhosts(ghosts, GhostStatusBlue)
-	if pillTimer != nil {
-		pillTimer.Stop()
-	}
-	pillTimer = time.NewTimer(time.Second * cfg.PillDurationSecs)
-	<-pillTimer.C
-	pillTimer.Stop()
-	updateGhosts(ghosts, GhostStatusNormal)
-}
-```
-
-## Task 04: Avoiding Race Conditions
-In our scenarios there are two possible race conditions. The first one is about the pill timer we mentioned just before. The `processPill` function is called asynchronously. So in the case that the first `processPill` function is just after the `pillTimer.Stop()` while the second one is inside the `if pillTimer != nil {` block. In this rare case it seems that while one pill is active, consuming a next one while code is at this point we might loose the second pill as Ghosts will come back to normal. 
-
-For this reason we are introducing a pillMx Mutex lock which we are going to acquire at the beginning of the `processPill` function and release just before starting to wait on the timer channel. Also we are going to acquire it just after the blocking function and release it at the end of the function.
-
-```go
-var pillTimer *time.Timer
+var pillGeneration int
 var pillMx sync.Mutex
 
 func processPill() {
 	pillMx.Lock()
+	defer pillMx.Unlock()
+
 	updateGhosts(ghosts, GhostStatusBlue)
 	if pillTimer != nil {
 		pillTimer.Stop()
 	}
-	pillTimer = time.NewTimer(time.Second * cfg.PillDurationSecs)
-	pillMx.Unlock()
-	<-pillTimer.C
-	pillMx.Lock()
-	pillTimer.Stop()
-	updateGhosts(ghosts, GhostStatusNormal)
-	pillMx.Unlock()
+	pillGeneration++
+	gen := pillGeneration
+	pillTimer = time.AfterFunc(time.Second*cfg.PillDurationSecs, func() {
+		pillMx.Lock()
+		defer pillMx.Unlock()
+		if gen != pillGeneration {
+			return
+		}
+		updateGhosts(ghosts, GhostStatusNormal)
+	})
 }
 ```
 
-Another possible race condition that might arise during execution is when we update the ghosts' status. For this purpose we are going to use a RWMutex lock. We have to acquire the lock whenever we read or update a ghost's status. RWMutex supports locking even for read or write access. So we are introducing the `var ghostsStatusMx sync.RWMutex` and a `updateGhosts` function that updates one or more ghost's status.
+We also add a `stopPillTimer` helper (called with `defer stopPillTimer()` in `main` and when the player loses a life) so no pending timer fires after a reset or game exit.
 
-```go 
+2. **Ghost status races and safe read-lock cleanup**: Another race condition arises when the game loop reads a ghost's status while a timer callback updates it. We protect ghost status with `var ghostsStatusMx sync.RWMutex`: multiple readers can hold `RLock()` simultaneously, while writers acquire an exclusive `Lock()`.
+
+```go
 var ghostsStatusMx sync.RWMutex
+
+func getGhostStatus(g *ghost) GhostStatus {
+	ghostsStatusMx.RLock()
+	defer ghostsStatusMx.RUnlock()
+	return g.status
+}
 
 func updateGhosts(ghosts []*ghost, ghostStatus GhostStatus) {
 	ghostsStatusMx.Lock()
@@ -146,7 +143,7 @@ func updateGhosts(ghosts []*ghost, ghostStatus GhostStatus) {
 }
 ```
 
-Also we have to acquire a RLock whenever we read a ghost's status. Multiple read locks can be acquire simultaneously but only one write lock can be acquired. We are going to use the `ghostsStatusMx.RLock()` and `ghostsStatusMx.RUnlock()` while reading the ghosts' status. We have to always unlock the RLock before updating a ghost's status otherwise a deadlock will occur.
+Wrapping the read in `getGhostStatus` with `defer ghostsStatusMx.RUnlock()` is crucial for safe lock cleanup. If you call `RLock()` manually inside a collision loop and only call `RUnlock()` inside some branches (for example, forgetting to unlock when the player loses their last life and `lives` reaches `0`), the read lock stays held forever and the next `updateGhosts` call will **deadlock** waiting for `Lock()`. Using a small helper with `defer` keeps the critical section short and guarantees the lock is released on every code path before calling `updateGhosts`.
 
 Now we have a more challenging pacman! Happy gaming/coding! :) 
 

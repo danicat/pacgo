@@ -120,6 +120,8 @@ func printScreen() {
                 fmt.Print(simpleansi.WithBlueBackground(cfg.Wall))
             case '.':
                 fmt.Print(cfg.Dot)
+            case 'X':
+                fmt.Print(cfg.Pill)
             default:
                 fmt.Print(cfg.Space)
             }
@@ -146,8 +148,8 @@ As an added bonus, let's add a game over sprite within the game over condition.
 
 ```go
 // check game over
-if numDots == 0 || lives == 0 {
-    if lives == 0 {
+if numDots == 0 || lives <= 0 {
+    if lives <= 0 {
         moveCursor(player.row, player.col)
         fmt.Print(cfg.Death)
         moveCursor(len(maze)+2, 0)

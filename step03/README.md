@@ -32,17 +32,22 @@ Next we need to capture the player position as soon as we load the maze, in the 
 
 ```go
 // traverse each character of the maze and create a new player when it locates a `P`
+playerFound := false
 for row, line := range maze {
     for col, char := range line {
         switch char {
         case 'P':
             player = sprite{row, col}
+            playerFound = true
         }
     }
 }
+if !playerFound {
+    return errors.New("maze does not contain a player start marker ('P')")
+}
 ```
 
-Note that this time we are using the full form of the `range` operator, as we are interested in which row and column we found the player.
+Note that this time we are using the full form of the `range` operator, as we are interested in which row and column we found the player. We also track `playerFound` and return an error if `'P'` is missing so the player never starts at the zero value `(0, 0)` inside a wall.
 
 Here is the complete `loadMaze` just for reference:
 
@@ -54,19 +59,37 @@ func loadMaze(file string) error {
     }
     defer f.Close()
 
+    maze = nil
     scanner := bufio.NewScanner(f)
     for scanner.Scan() {
         line := scanner.Text()
         maze = append(maze, line)
     }
+    if err := scanner.Err(); err != nil {
+        return err
+    }
+    if len(maze) == 0 || len(maze[0]) == 0 {
+        return errors.New("maze is empty")
+    }
+    width := len(maze[0])
+    for _, line := range maze {
+        if len(line) != width {
+            return errors.New("maze rows must have equal length")
+        }
+    }
 
+    playerFound := false
     for row, line := range maze {
         for col, char := range line {
             switch char {
             case 'P':
                 player = sprite{row, col}
+                playerFound = true
             }
         }
+    }
+    if !playerFound {
+        return errors.New("maze does not contain a player start marker ('P')")
     }
 
     return nil

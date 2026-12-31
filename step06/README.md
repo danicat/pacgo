@@ -95,12 +95,16 @@ func main() {
             if err != nil {
                 log.Println("error reading input:", err)
                 ch <- "ESC"
+                return
             }
             ch <- input
         }
     }(input)
 
     // game loop
+    ticker := time.NewTicker(200 * time.Millisecond)
+    defer ticker.Stop()
+
     for {
         // loop code...
     }
@@ -109,7 +113,7 @@ func main() {
 
 This code will create a channel called `input` and pass it as a parameter to an anonymous function that is invoked with the `go` statement. That's a very common pattern for async processing in go.
 
-The anonymous function then creates an infinite loop where it waits for input and writes it to the channel `ch` (given by the function parameter). In case of error, we just return the "ESC" code as we know this will terminate the program.
+The anonymous function then creates a loop where it waits for input and writes it to the channel `ch` (given by the function parameter). In case of error (such as end-of-file when terminal input closes), we send `"ESC"` to terminate the game and `return` immediately so the goroutine exits cleanly instead of spinning in a tight loop.
 
 In the game loop we will replace the code that processes the player movement with the code below:
 
@@ -129,7 +133,7 @@ Imagine that the select statement is just like a switch statement, but for chann
 
 Finally, since we've moved the "ESC" logic to the block above, we will remove it from the game over conditions (as the `lives <= 0` already satisfies it).
 
-We will also introduce a delay of 200ms. Since now we are not waiting for input anymore the game will run too fast without it. The relevant snippet is below:
+We will also pace the game loop with a `time.Ticker` firing every 200ms (`ticker := time.NewTicker(200 * time.Millisecond)` with `defer ticker.Stop()`). Waiting on `<-ticker.C` at the end of each iteration keeps the frame rate steady, and `defer ticker.Stop()` releases the ticker's resources cleanly when `main` returns. The relevant snippet is below:
 
 ```go
     // update screen
@@ -141,7 +145,7 @@ We will also introduce a delay of 200ms. Since now we are not waiting for input 
     }
 
     // repeat
-    time.Sleep(200 * time.Millisecond)
+    <-ticker.C
 ```
 
 Try running the game now. Much more exciting, isn't it? :)

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"log"
 	"os"
 )
@@ -12,6 +13,7 @@ type Player struct {
 	img      string
 	lives    int
 	score    int
+	input    <-chan string
 }
 
 // NewPlayer creates a new player
@@ -35,6 +37,9 @@ func (p *Player) Img() string {
 }
 
 func (p *Player) Kill() {
+	if p.lives <= 0 {
+		return
+	}
 	p.lives--
 	if p.lives > 0 {
 		p.position = p.origin
@@ -43,18 +48,18 @@ func (p *Player) Kill() {
 
 // Move processes player input
 func (p *Player) Move() {
-	input, err := readInput()
-	if err != nil {
-		log.Print("Error reading input:", err)
-		p.lives = 0
+	if p.input == nil {
 		return
 	}
-
-	if input == "ESC" {
-		p.lives = 0
+	select {
+	case input, ok := <-p.input:
+		if !ok || input == "ESC" {
+			p.lives = 0
+			return
+		}
+		p.movePlayer(input)
+	default:
 	}
-
-	p.movePlayer(input)
 }
 
 func (p *Player) movePlayer(dir string) {
@@ -77,10 +82,33 @@ func (p *Player) movePlayer(dir string) {
 	}
 }
 
+func startInputReader(r io.Reader) <-chan string {
+	ch := make(chan string, 1)
+	go func() {
+		defer close(ch)
+		for {
+			input, err := readInputFrom(r)
+			if err != nil {
+				log.Print("Error reading input:", err)
+				return
+			}
+			ch <- input
+			if input == "ESC" {
+				return
+			}
+		}
+	}()
+	return ch
+}
+
 func readInput() (string, error) {
+	return readInputFrom(os.Stdin)
+}
+
+func readInputFrom(r io.Reader) (string, error) {
 	buffer := make([]byte, 100)
 
-	cnt, err := os.Stdin.Read(buffer)
+	cnt, err := r.Read(buffer)
 	if err != nil {
 		return "", err
 	}

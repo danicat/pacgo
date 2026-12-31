@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"log"
 	"math/rand"
@@ -31,23 +32,43 @@ func loadMaze(file string) error {
 	}
 	defer f.Close()
 
+	maze = nil
+	ghosts = nil
+	numDots = 0
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		line := scanner.Text()
 		maze = append(maze, line)
 	}
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	if len(maze) == 0 || len(maze[0]) == 0 {
+		return errors.New("maze is empty")
+	}
+	width := len(maze[0])
+	for _, line := range maze {
+		if len(line) != width {
+			return errors.New("maze rows must have equal length")
+		}
+	}
 
+	playerFound := false
 	for row, line := range maze {
 		for col, char := range line {
 			switch char {
 			case 'P':
 				player = sprite{row, col}
+				playerFound = true
 			case 'G':
 				ghosts = append(ghosts, &sprite{row, col})
 			case '.':
 				numDots++
 			}
 		}
+	}
+	if !playerFound {
+		return errors.New("maze does not contain a player start marker ('P')")
 	}
 
 	return nil
@@ -212,6 +233,7 @@ func main() {
 			if err != nil {
 				log.Println("error reading input:", err)
 				ch <- "ESC"
+				return
 			}
 			ch <- input
 		}
@@ -219,6 +241,8 @@ func main() {
 
 	// game loop
 	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+
 	for {
 		// process movement
 		select {
@@ -227,14 +251,16 @@ func main() {
 				lives = 0
 			}
 			movePlayer(inp)
-		case <-ticker.C:
-			moveGhosts()
+		default:
 		}
+
+		moveGhosts()
 
 		// process collisions
 		for _, g := range ghosts {
 			if player == *g {
-				lives--
+				lives = 0
+				break
 			}
 		}
 
@@ -245,5 +271,8 @@ func main() {
 		if numDots == 0 || lives <= 0 {
 			break
 		}
+
+		// repeat
+		<-ticker.C
 	}
 }

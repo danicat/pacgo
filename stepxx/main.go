@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -10,6 +11,12 @@ import (
 	"time"
 
 	"github.com/danicat/simpleansi"
+)
+
+const (
+	defaultFrameRate time.Duration = 5
+	minFrameRate     time.Duration = 1
+	maxFrameRate     time.Duration = 60
 )
 
 var (
@@ -43,15 +50,20 @@ func loadConfig() error {
 	}
 	defer f.Close()
 
+	cfg = Config{}
 	decoder := json.NewDecoder(f)
 	err = decoder.Decode(&cfg)
 	if err != nil {
 		return err
 	}
 
-	// Default: 5 FPS
+	// Default: 5 FPS, clamped to [1, 60] FPS
 	if cfg.FrameRate == 0 {
-		cfg.FrameRate = 5
+		cfg.FrameRate = defaultFrameRate
+	} else if cfg.FrameRate < minFrameRate {
+		cfg.FrameRate = minFrameRate
+	} else if cfg.FrameRate > maxFrameRate {
+		cfg.FrameRate = maxFrameRate
 	}
 
 	return nil
@@ -64,10 +76,26 @@ func loadMaze() error {
 	}
 	defer f.Close()
 
+	maze = nil
+	sprites = nil
+	player = nil
+	numDots = 0
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		line := scanner.Text()
 		maze = append(maze, line)
+	}
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	if len(maze) == 0 || len(maze[0]) == 0 {
+		return errors.New("maze is empty")
+	}
+	width := len(maze[0])
+	for _, line := range maze {
+		if len(line) != width {
+			return errors.New("maze rows must have equal length")
+		}
 	}
 
 	for row, line := range maze {
@@ -84,6 +112,9 @@ func loadMaze() error {
 				numDots++
 			}
 		}
+	}
+	if player == nil {
+		return errors.New("maze does not contain a player start marker ('P')")
 	}
 
 	return nil
@@ -139,11 +170,17 @@ func main() {
 		return
 	}
 
+	// process input (async)
+	player.input = startInputReader(os.Stdin)
+
 	// game loop
+	ticker := time.NewTicker(time.Second / cfg.FrameRate)
+	defer ticker.Stop()
+
 	for {
 		// process movement
 		for _, s := range sprites {
-			go s.Move()
+			s.Move()
 		}
 
 		// update screen
@@ -160,6 +197,6 @@ func main() {
 		}
 
 		// wait before rendering next frame
-		time.Sleep(1000 / cfg.FrameRate * time.Millisecond)
+		<-ticker.C
 	}
 }

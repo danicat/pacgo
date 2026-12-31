@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -88,23 +89,43 @@ func loadMaze(file string) error {
 	}
 	defer f.Close()
 
+	maze = nil
+	ghosts = nil
+	numDots = 0
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		line := scanner.Text()
 		maze = append(maze, line)
 	}
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	if len(maze) == 0 || len(maze[0]) == 0 {
+		return errors.New("maze is empty")
+	}
+	width := len(maze[0])
+	for _, line := range maze {
+		if len(line) != width {
+			return errors.New("maze rows must have equal length")
+		}
+	}
 
+	playerFound := false
 	for row, line := range maze {
 		for col, char := range line {
 			switch char {
 			case 'P':
 				player = sprite{row, col, row, col}
+				playerFound = true
 			case 'G':
 				ghosts = append(ghosts, &ghost{sprite{row, col, row, col}, GhostStatusNormal})
 			case '.':
 				numDots++
 			}
 		}
+	}
+	if !playerFound {
+		return errors.New("maze does not contain a player start marker ('P')")
 	}
 
 	return nil
@@ -208,7 +229,7 @@ func makeMove(oldRow, oldCol int, dir string) (newRow, newCol int) {
 		}
 	case "DOWN":
 		newRow = newRow + 1
-		if newRow == len(maze)-1 {
+		if newRow == len(maze) {
 			newRow = 0
 		}
 	case "RIGHT":
@@ -246,8 +267,14 @@ func movePlayer(dir string) {
 	case 'X':
 		score += 10
 		removeDot(player.row, player.col)
-		go processPill()
+		processPill()
 	}
+}
+
+func getGhostStatus(g *ghost) GhostStatus {
+	ghostsStatusMx.RLock()
+	defer ghostsStatusMx.RUnlock()
+	return g.status
 }
 
 func updateGhosts(ghosts []*ghost, ghostStatus GhostStatus) {
@@ -259,20 +286,60 @@ func updateGhosts(ghosts []*ghost, ghostStatus GhostStatus) {
 }
 
 var pillTimer *time.Timer
+var pillGeneration int
 
 func processPill() {
 	pillMx.Lock()
+	defer pillMx.Unlock()
+
 	updateGhosts(ghosts, GhostStatusBlue)
 	if pillTimer != nil {
 		pillTimer.Stop()
 	}
-	pillTimer = time.NewTimer(time.Second * cfg.PillDurationSecs)
-	pillMx.Unlock()
-	<-pillTimer.C
+	pillGeneration++
+	gen := pillGeneration
+	pillTimer = time.AfterFunc(time.Second*cfg.PillDurationSecs, func() {
+		pillMx.Lock()
+		defer pillMx.Unlock()
+		if gen != pillGeneration {
+			return
+		}
+		updateGhosts(ghosts, GhostStatusNormal)
+	})
+}
+
+func stopPillTimer() {
 	pillMx.Lock()
-	pillTimer.Stop()
-	updateGhosts(ghosts, GhostStatusNormal)
-	pillMx.Unlock()
+	defer pillMx.Unlock()
+	pillGeneration++
+	if pillTimer != nil {
+		pillTimer.Stop()
+		pillTimer = nil
+	}
+}
+
+func processCollisions() {
+	for _, g := range ghosts {
+		if player.row == g.position.row && player.col == g.position.col {
+			status := getGhostStatus(g)
+			if status == GhostStatusNormal {
+				lives = lives - 1
+				if lives > 0 {
+					moveCursor(player.row, player.col)
+					fmt.Print(cfg.Death)
+					moveCursor(len(maze)+2, 0)
+					stopPillTimer()
+					updateGhosts(ghosts, GhostStatusNormal)
+					time.Sleep(1000 * time.Millisecond) //dramatic pause before resetting player position
+					player.row, player.col = player.startRow, player.startCol
+				}
+				break
+			} else if status == GhostStatusBlue {
+				updateGhosts([]*ghost{g}, GhostStatusNormal)
+				g.position.row, g.position.col = g.position.startRow, g.position.startCol
+			}
+		}
+	}
 }
 
 func drawDirection() string {
@@ -341,12 +408,17 @@ func main() {
 			if err != nil {
 				log.Print("error reading input:", err)
 				ch <- "ESC"
+				return
 			}
 			ch <- input
 		}
 	}(input)
 
 	// game loop
+	defer stopPillTimer()
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+
 	for {
 		// process movement
 		select {
@@ -361,37 +433,17 @@ func main() {
 		moveGhosts()
 
 		// process collisions
-		for _, g := range ghosts {
-			if player.row == g.position.row && player.col == g.position.col {
-				ghostsStatusMx.RLock()
-				if g.status == GhostStatusNormal {
-					lives = lives - 1
-					if lives != 0 {
-						moveCursor(player.row, player.col)
-						fmt.Print(cfg.Death)
-						moveCursor(len(maze)+2, 0)
-						ghostsStatusMx.RUnlock()
-						updateGhosts(ghosts, GhostStatusNormal)
-						time.Sleep(1000 * time.Millisecond) //dramatic pause before reseting player position
-						player.row, player.col = player.startRow, player.startCol
-					}
-				} else if g.status == GhostStatusBlue {
-					ghostsStatusMx.RUnlock()
-					updateGhosts([]*ghost{g}, GhostStatusNormal)
-					g.position.row, g.position.col = g.position.startRow, g.position.startCol
-				}
-			}
-		}
+		processCollisions()
 
 		// update screen
 		printScreen()
 
 		// check game over
 		if numDots == 0 || lives <= 0 {
-			if lives == 0 {
+			if lives <= 0 {
 				moveCursor(player.row, player.col)
 				fmt.Print(cfg.Death)
-				moveCursor(player.startRow, player.startCol-1)
+				moveCursor(player.startRow, max(0, player.startCol-1))
 				fmt.Print("GAME OVER")
 				moveCursor(len(maze)+2, 0)
 			}
@@ -399,6 +451,6 @@ func main() {
 		}
 
 		// repeat
-		time.Sleep(200 * time.Millisecond)
+		<-ticker.C
 	}
 }

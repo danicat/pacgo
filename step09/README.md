@@ -24,20 +24,25 @@ type sprite struct {
 We can then to fill those properties for our player (and ghosts) in the `loadMaze` function:
 
 ```go
-func loadMaze() error {
+func loadMaze(file string) error {
     //...omitted for brevity
 
+    playerFound := false
     for row, line := range maze {
         for col, char := range line {
             switch char {
             case 'P':
                 player = sprite{row, col, row, col}
+                playerFound = true
             case 'G':
                 ghosts = append(ghosts, &sprite{row, col, row, col})
             case '.':
                 numDots++
             }
         }
+    }
+    if !playerFound {
+        return errors.New("maze does not contain a player start marker ('P')")
     }
 
     return nil
@@ -54,23 +59,42 @@ As a starting point we will set our initial number of lives to 3
 var lives = 3
 ```
 
-We will then update the code that processes collisions to decrement the number of lives by 1 every time a collision occurs. Finally we will check to make sure that we are not out of lives and reset our player emoji to the initial position to restart play.
+We will then update the code that processes collisions to decrement the number of lives by 1 every time a collision occurs. We check `lives > 0` before resetting the player to the start position and `break` out of the loop right away so two ghosts standing on the same tile cannot hit the player twice in a single tick and drive `lives` negative.
 
 ```go
     // process collisions
     for _, g := range ghosts {
         if player.row == g.row && player.col == g.col {
             lives = lives - 1
-            if lives != 0 {
+            if lives > 0 {
                 moveCursor(player.row, player.col)
                 fmt.Print(cfg.Death)
                 moveCursor(len(maze)+2, 0)
                 time.Sleep(1000 * time.Millisecond) //dramatic pause before resetting player position
                 player.row, player.col = player.startRow, player.startCol
             }
+            break
         }
     }
 ```
+
+When the player runs out of lives, we also print `GAME OVER` near their starting position, using `max(0, player.startCol-1)` so the terminal cursor column never underflows below zero if the player starts at column `0`:
+
+```go
+    // check game over
+    if numDots == 0 || lives <= 0 {
+        if lives <= 0 {
+            moveCursor(player.row, player.col)
+            fmt.Print(cfg.Death)
+            moveCursor(player.startRow, max(0, player.startCol-1))
+            fmt.Print("GAME OVER")
+            moveCursor(len(maze)+2, 0)
+        }
+        break
+    }
+```
+
+Also double-check the `"DOWN"` branch in `makeMove`: wrap to row `0` when `newRow == len(maze)` (not `len(maze)-1`) so the bottom row of the maze remains reachable before wrapping around.
 
 ## Task 03: Update scoreboard to display Player emojis corresponding to number of lives
 

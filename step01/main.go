@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -16,10 +17,23 @@ func loadMaze(file string) error {
 	}
 	defer f.Close()
 
+	maze = nil
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		line := scanner.Text()
 		maze = append(maze, line)
+	}
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	if len(maze) == 0 || len(maze[0]) == 0 {
+		return errors.New("maze is empty")
+	}
+	width := len(maze[0])
+	for _, line := range maze {
+		if len(line) != width {
+			return errors.New("maze rows must have equal length")
+		}
 	}
 
 	return nil

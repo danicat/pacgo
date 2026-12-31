@@ -30,17 +30,22 @@ var lives = 1
 Next, we need to initialize the `numDots` variable in `loadMaze`. We just need a new case in the switch that handles the `.` character:
 
 ```go
+playerFound := false
 for row, line := range maze {
     for col, char := range line {
         switch char {
         case 'P':
             player = sprite{row, col}
+            playerFound = true
         case 'G':
             ghosts = append(ghosts, &sprite{row, col})
         case '.':
             numDots++
         }
     }
+}
+if !playerFound {
+    return errors.New("maze does not contain a player start marker ('P')")
 }
 ```
 
@@ -91,6 +96,7 @@ for {
     for _, g := range ghosts {
         if player == *g {
             lives = 0
+            break
         }
     }
 

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -70,23 +71,43 @@ func loadMaze(file string) error {
 	}
 	defer f.Close()
 
+	maze = nil
+	ghosts = nil
+	numDots = 0
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		line := scanner.Text()
 		maze = append(maze, line)
 	}
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	if len(maze) == 0 || len(maze[0]) == 0 {
+		return errors.New("maze is empty")
+	}
+	width := len(maze[0])
+	for _, line := range maze {
+		if len(line) != width {
+			return errors.New("maze rows must have equal length")
+		}
+	}
 
+	playerFound := false
 	for row, line := range maze {
 		for col, char := range line {
 			switch char {
 			case 'P':
 				player = sprite{row, col, row, col}
+				playerFound = true
 			case 'G':
 				ghosts = append(ghosts, &sprite{row, col, row, col})
 			case '.':
 				numDots++
 			}
 		}
+	}
+	if !playerFound {
+		return errors.New("maze does not contain a player start marker ('P')")
 	}
 
 	return nil
@@ -184,7 +205,7 @@ func makeMove(oldRow, oldCol int, dir string) (newRow, newCol int) {
 		}
 	case "DOWN":
 		newRow = newRow + 1
-		if newRow == len(maze)-1 {
+		if newRow == len(maze) {
 			newRow = 0
 		}
 	case "RIGHT":
@@ -291,12 +312,16 @@ func main() {
 			if err != nil {
 				log.Print("error reading input:", err)
 				ch <- "ESC"
+				return
 			}
 			ch <- input
 		}
 	}(input)
 
 	// game loop
+	ticker := time.NewTicker(200 * time.Millisecond)
+	defer ticker.Stop()
+
 	for {
 		// process movement
 		select {
@@ -314,13 +339,14 @@ func main() {
 		for _, g := range ghosts {
 			if player.row == g.row && player.col == g.col {
 				lives = lives - 1
-				if lives != 0 {
+				if lives > 0 {
 					moveCursor(player.row, player.col)
 					fmt.Print(cfg.Death)
 					moveCursor(len(maze)+2, 0)
 					time.Sleep(1000 * time.Millisecond) //dramatic pause before resetting player position
 					player.row, player.col = player.startRow, player.startCol
 				}
+				break
 			}
 		}
 
@@ -329,10 +355,10 @@ func main() {
 
 		// check game over
 		if numDots == 0 || lives <= 0 {
-			if lives == 0 {
+			if lives <= 0 {
 				moveCursor(player.row, player.col)
 				fmt.Print(cfg.Death)
-				moveCursor(player.startRow, player.startCol-1)
+				moveCursor(player.startRow, max(0, player.startCol-1))
 				fmt.Print("GAME OVER")
 				moveCursor(len(maze)+2, 0)
 			}
@@ -340,6 +366,6 @@ func main() {
 		}
 
 		// repeat
-		time.Sleep(200 * time.Millisecond)
+		<-ticker.C
 	}
 }

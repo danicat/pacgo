@@ -6,8 +6,6 @@ type Chaser struct {
 	path []string
 }
 
-var chaserPath []string
-
 // NewChaser creates a new ghost
 func NewChaser(row, col int, img string) *Chaser {
 	var c Chaser
@@ -52,6 +50,9 @@ func (c *Chaser) drawDirection() string {
 		target := player.position
 		c.path = c.find(c.position, target)
 	}
+	if len(c.path) == 0 {
+		return "NOP"
+	}
 	dir := c.path[0]
 	c.path = c.path[1:]
 	return dir
@@ -61,7 +62,7 @@ func (c *Chaser) drawDirection() string {
 //
 // move cost = 1
 // no diagonal movement allowed
-// heuristic = manhattan distance
+// heuristic = wrapped manhattan distance
 func (c *Chaser) find(origin Point, target Point) []string {
 	var pf PathFinder
 	path := pf.walk(origin, target)
@@ -74,21 +75,24 @@ func (c *Chaser) find(origin Point, target Point) []string {
 		directions = append(directions, giveDirection(current, next))
 		current = next
 	}
-	chaserPath = directions
 
-	// return []string{c.Ghost.drawDirection()}
 	return directions
 }
 
 func giveDirection(curr, dest Point) string {
+	if curr == dest || len(maze) == 0 || len(maze[0]) == 0 {
+		return "NOP"
+	}
+	height := len(maze)
+	width := len(maze[0])
 	switch {
-	case curr.row-dest.row == 0 && dest.col-curr.col == 1:
+	case curr.row == dest.row && (dest.col-curr.col == 1 || (curr.col == width-1 && dest.col == 0)):
 		return "RIGHT"
-	case curr.row-dest.row == 0 && dest.col-curr.col == -1:
+	case curr.row == dest.row && (dest.col-curr.col == -1 || (curr.col == 0 && dest.col == width-1)):
 		return "LEFT"
-	case curr.col-dest.col == 0 && dest.row-curr.row == 1:
+	case curr.col == dest.col && (dest.row-curr.row == 1 || (curr.row == height-1 && dest.row == 0)):
 		return "DOWN"
-	case curr.col-dest.col == 0 && dest.row-curr.row == -1:
+	case curr.col == dest.col && (dest.row-curr.row == -1 || (curr.row == 0 && dest.row == height-1)):
 		return "UP"
 	default:
 		return "NOP"
@@ -127,12 +131,22 @@ func (pf *PathFinder) nextPoint() *Point {
 }
 
 func abs(n int) int {
-	y := n >> 63
-	return (n ^ y) - y
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 func distance(p1, p2 Point) int {
-	return abs(p1.row-p2.row) + abs(p1.col-p2.col)
+	dr := abs(p1.row - p2.row)
+	if wrapped := len(maze) - dr; wrapped < dr {
+		dr = wrapped
+	}
+	dc := abs(p1.col - p2.col)
+	if wrapped := len(maze[0]) - dc; wrapped < dc {
+		dc = wrapped
+	}
+	return dr + dc
 }
 
 func (pf *PathFinder) isClosed(p Point) bool {
@@ -147,6 +161,9 @@ func (pf *PathFinder) isOpen(p Point) bool {
 
 func (pf *PathFinder) walk(start Point, target Point) []Point {
 	var path []Point
+	if start == target {
+		return path
+	}
 
 	pf.open = make(PointSet)
 	pf.closed = make(PointSet)

@@ -45,10 +45,23 @@ func loadMaze(file string) error {
     }
     defer f.Close()
 
+    maze = nil
     scanner := bufio.NewScanner(f)
     for scanner.Scan() {
         line := scanner.Text()
         maze = append(maze, line)
+    }
+    if err := scanner.Err(); err != nil {
+        return err
+    }
+    if len(maze) == 0 || len(maze[0]) == 0 {
+        return errors.New("maze is empty")
+    }
+    width := len(maze[0])
+    for _, line := range maze {
+        if len(line) != width {
+            return errors.New("maze rows must have equal length")
+        }
     }
 
     return nil
@@ -69,6 +82,7 @@ Alternatively, since you already have one import (`fmt`), you can add it as a li
 ```go
 import (
     "bufio"
+    "errors"
     "fmt"
     "os"
 )
@@ -131,14 +145,29 @@ func loadMaze(file) error {
 The next part of the code just reads the file line by line and appends it to the maze slice:
 
 ```go
+    maze = nil
     scanner := bufio.NewScanner(f)
     for scanner.Scan() {
         line := scanner.Text()
         maze = append(maze, line)
     }
+    if err := scanner.Err(); err != nil {
+        return err
+    }
+    if len(maze) == 0 || len(maze[0]) == 0 {
+        return errors.New("maze is empty")
+    }
+    width := len(maze[0])
+    for _, line := range maze {
+        if len(line) != width {
+            return errors.New("maze rows must have equal length")
+        }
+    }
 ```
 
 A scanner is a very convenient way to read a file. `scanner.Scan()` will return true while there is something to be read from the file, and `scanner.Text()` will return the next line of input.
+
+Always check `scanner.Err()` after the loop finishes: `scanner.Scan()` stops on both end-of-file and read errors, so `scanner.Err()` is how you tell them apart. We also validate that the maze is not empty and that every row has the same length, returning descriptive errors with `errors.New` so later indexing into `maze` can never panic.
 
 The `append` built-in function is responsible for adding a new element to the `maze` slice.
 
@@ -211,6 +240,7 @@ Like always we are keeping the happy path to the left, so if the `loadMaze` func
 ```go
 import (
     "bufio"
+    "errors"
     "fmt"
     "log"
     "os"

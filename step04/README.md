@@ -29,15 +29,20 @@ Note the `*` symbol denoting that `[]*sprite` is a slice of **pointers** to spri
 Next, loading. In the `loadMaze` function, add a new case to the switch statement for handling `G` symbols on the map:
 
 ```go
+playerFound := false
 for row, line := range maze {
     for col, char := range line {
         switch char {
         case 'P':
             player = sprite{row, col}
+            playerFound = true
         case 'G':
             ghosts = append(ghosts, &sprite{row, col})
         }
     }
+}
+if !playerFound {
+    return errors.New("maze does not contain a player start marker ('P')")
 }
 ```
 
