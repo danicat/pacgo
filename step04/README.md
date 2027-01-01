@@ -2,7 +2,7 @@
 
 In this lesson you will learn how to:
 
-- Create a map (dictionary)
+- Index a slice with a random number
 - Generate random numbers
 - Use pointers
 
@@ -64,21 +64,16 @@ for _, g := range ghosts {
 We've mentioned before that we would be using a random number generator to control our ghosts. That sounds way more complex than it actually is. Have a look at the code:
 
 ```go
+var directions = []string{"UP", "DOWN", "RIGHT", "LEFT"}
+
 func drawDirection() string {
-    dir := rand.Intn(4)
-    move := map[int]string{
-        0: "UP",
-        1: "DOWN",
-        2: "RIGHT",
-        3: "LEFT",
-    }
-    return move[dir]
+    return directions[rand.Intn(len(directions))]
 }
 ```
 
-The function `rand.Intn` from the `math/rand` package generates a random number between the interval `[0, n)`, where `n` is the parameter given to the function. (Note that the interval is open ended, so `n` is not included).
+The function `rand.Intn` from the `math/rand` package generates a random number in the interval `[0, n)`, where `n` is the parameter given to the function. (Note that the interval is open ended, so `n` is not included).
 
-We are using a trick to map the integer numbers to the actual movements using a `map`. A map is a data structure that maps one value to another. I.e., in the case above, the map `move` maps an integer to a string.
+We define `directions` once as a package-level slice instead of building a new `map[int]string` inside `drawDirection`. Because `drawDirection` is called for every ghost on every frame, reusing a single slice keeps the code shorter and avoids unnecessary per-frame memory allocations.
 
 ## Task 03: Let's add some movement!
 

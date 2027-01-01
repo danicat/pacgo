@@ -40,13 +40,8 @@ func (g *Ghost) Move() {
 	}
 }
 
+var directions = []string{"UP", "DOWN", "RIGHT", "LEFT"}
+
 func (g *Ghost) drawDirection() string {
-	dir := rand.Intn(4)
-	move := map[int]string{
-		0: "UP",
-		1: "DOWN",
-		2: "RIGHT",
-		3: "LEFT",
-	}
-	return move[dir]
+	return directions[rand.Intn(len(directions))]
 }

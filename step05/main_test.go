@@ -32,3 +32,25 @@ func TestLoadMazeValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestMovePlayerRemovesDotUTF8(t *testing.T) {
+	maze = []string{
+		"####",
+		"#★P.",
+		"####",
+	}
+	player = sprite{row: 1, col: 2}
+	numDots = 1
+	score = 0
+
+	movePlayer("RIGHT")
+	if player.row != 1 || player.col != 3 {
+		t.Fatalf("expected player at (1,3), got (%d,%d)", player.row, player.col)
+	}
+	if numDots != 0 || score != 1 {
+		t.Fatalf("expected numDots=0 score=1, got numDots=%d score=%d", numDots, score)
+	}
+	if maze[1] != "#★P " {
+		t.Fatalf("expected UTF-8 row %q, got %q", "#★P ", maze[1])
+	}
+}

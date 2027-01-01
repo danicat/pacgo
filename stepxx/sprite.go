@@ -38,7 +38,7 @@ func (p Point) Down() (Point, error) {
 func (p Point) Left() (Point, error) {
 	p.col--
 	if p.col < 0 {
-		p.col = len(maze[0]) - 1
+		p.col = len([]rune(maze[0])) - 1
 	}
 	if !IsLegal(p) {
 		return Point{}, errors.New("invalid position")
@@ -48,7 +48,7 @@ func (p Point) Left() (Point, error) {
 
 func (p Point) Right() (Point, error) {
 	p.col++
-	if p.col == len(maze[0]) {
+	if p.col == len([]rune(maze[0])) {
 		p.col = 0
 	}
 	if !IsLegal(p) {
@@ -58,7 +58,7 @@ func (p Point) Right() (Point, error) {
 }
 
 func IsLegal(pos Point) bool {
-	return maze[pos.row][pos.col] != '#'
+	return []rune(maze[pos.row])[pos.col] != '#'
 }
 
 func makeMove(oldPos Point, dir string) Point {

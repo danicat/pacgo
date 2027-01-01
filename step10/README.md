@@ -11,14 +11,18 @@ In this lesson we will be adding support for the power up pill to the applicatio
 
 ## Task 01: Drawing the Pills
 Before we even start we should update the configuration to support power up pills! So for both `config_noemoji.json` and `config.json` we have to add the `ghost_blue` (string) and the `pill_duration_secs` (int) configurations.
-Accordingly we update our `Config` struct:
+Accordingly we update our `config` struct (using `int` for `PillDurationSecs`, since JSON stores a whole number of seconds rather than a `time.Duration` in nanoseconds):
 ```go
+const defaultPillDurationSecs = 10
+
 type config struct {
     ...
-	GhostBlue        string        `json:"ghost_blue"`
-	PillDurationSecs time.Duration `json:"pill_duration_secs"`
+	GhostBlue        string `json:"ghost_blue"`
+	PillDurationSecs int    `json:"pill_duration_secs"`
 }
 ```
+
+In `loadConfig`, we also check that `cfg.PillDurationSecs` is positive and fall back to `defaultPillDurationSecs` if it is omitted or `<= 0`, so the power-up timer never fires immediately on a zero or negative duration.
 
 ## Task 02: Enable Pill swallowing
 To enable the pill swallowing by pacman we should add another case in the `movePlayer` func for the pill case
@@ -77,7 +81,11 @@ var pillTimer *time.Timer
 
 func processPill() {
 	updateGhosts(ghosts, GhostStatusBlue)
-	pillTimer = time.AfterFunc(time.Second*cfg.PillDurationSecs, func() {
+	duration := time.Duration(cfg.PillDurationSecs) * time.Second
+	if duration <= 0 {
+		duration = defaultPillDurationSecs * time.Second
+	}
+	pillTimer = time.AfterFunc(duration, func() {
 		updateGhosts(ghosts, GhostStatusNormal)
 	})
 }
@@ -110,7 +118,11 @@ func processPill() {
 	}
 	pillGeneration++
 	gen := pillGeneration
-	pillTimer = time.AfterFunc(time.Second*cfg.PillDurationSecs, func() {
+	duration := time.Duration(cfg.PillDurationSecs) * time.Second
+	if duration <= 0 {
+		duration = defaultPillDurationSecs * time.Second
+	}
+	pillTimer = time.AfterFunc(duration, func() {
 		pillMx.Lock()
 		defer pillMx.Unlock()
 		if gen != pillGeneration {
@@ -145,7 +157,17 @@ func updateGhosts(ghosts []*ghost, ghostStatus GhostStatus) {
 
 Wrapping the read in `getGhostStatus` with `defer ghostsStatusMx.RUnlock()` is crucial for safe lock cleanup. If you call `RLock()` manually inside a collision loop and only call `RUnlock()` inside some branches (for example, forgetting to unlock when the player loses their last life and `lives` reaches `0`), the read lock stays held forever and the next `updateGhosts` call will **deadlock** waiting for `Lock()`. Using a small helper with `defer` keeps the critical section short and guarantees the lock is released on every code path before calling `updateGhosts`.
 
-Now we have a more challenging pacman! Happy gaming/coding! :) 
+Now we have a more challenging pacman! Happy gaming/coding! :)
+
+## Running the Automated Tests
+
+Before wrapping up, try running the unit tests for this step (or the whole repository) with Go's race detector enabled:
+
+```sh
+$ go test -race ./...
+```
+
+The `-race` flag instruments memory accesses at runtime so Go will immediately report any unsynchronized concurrent reads or writes.
 
 ## That's All Folks!
 

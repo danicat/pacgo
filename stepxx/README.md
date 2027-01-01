@@ -10,7 +10,7 @@ The following are the modifications made to the code after the last official ste
 
 ## Task ??: Make the frame rate configurable
 
-`config.json` accepts a `frame_rate` field (frames per second). In `loadConfig`, omitted values default to `5` FPS and out-of-range values are clamped to `[1, 60]` FPS so `time.NewTicker(time.Second / cfg.FrameRate)` never panics on zero or negative intervals or busy-spins at extreme rates. The game loop calls `defer ticker.Stop()` to release the ticker cleanly on exit.
+`config.json` accepts a `frame_rate` field (an `int` in frames per second). In `loadConfig`, omitted values default to `5` FPS and out-of-range values are clamped to `[1, 60]` FPS so `time.NewTicker(time.Second / time.Duration(cfg.FrameRate))` never panics on zero or negative intervals or busy-spins at extreme rates. The game loop calls `defer ticker.Stop()` to release the ticker cleanly on exit, and `main` installs an `os/signal` handler for `os.Interrupt` and `syscall.SIGTERM` so `Ctrl+C` always restores normal terminal mode.
 
 ## Task ??: Split main.go into multiple files
 
@@ -34,11 +34,18 @@ The following modifications are work in progress (partial code may be committed)
 - **Wrapped-edge movement (`giveDirection`)**: Translating two adjacent path points into `"UP"`, `"DOWN"`, `"LEFT"`, or `"RIGHT"` recognizes steps that cross from `0` to `width-1` (or `height-1`) and back.
 - **Empty-path guard (`drawDirection`)**: If the chaser is already on the player or the target is unreachable, `find` returns an empty slice and `drawDirection` returns `"NOP"` instead of panicking on `c.path[0]`.
 
+## Task ??: Add automated tests
+
+`main_test.go` covers maze validation, frame-rate clamping, player movement and UTF-8 rune-safe dot removal, buffered arrow-key input parsing, A* pathfinding walks, and chase direction logic. Run the full suite with:
+
+```sh
+go test -race -v ./...
+```
+
 ## Future
 
 The following modifications are on the roadmap but have not been implemented yet.
 
-## Task ??: Add tests
 ## Task ??: Add power up mechanics
 ## Task ??: Add animations
 ## Task ??: Add support for multiple players

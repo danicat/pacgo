@@ -120,23 +120,26 @@ We will add this code to the `movePlayer` function:
 ```go
 func movePlayer(dir string) {
     player.row, player.col = makeMove(player.row, player.col, dir)
-    switch maze[player.row][player.col] {
+    runes := []rune(maze[player.row])
+    switch runes[player.col] {
     case '.':
         numDots--
         score++
         // Remove dot from the maze
-        maze[player.row] = maze[player.row][0:player.col] + " " + maze[player.row][player.col+1:]
+        runes[player.col] = ' '
+        maze[player.row] = string(runes)
     }
 }
 ```
 
-The code above works as follows: first we make the movement. Then we check which character is in the same spot as the player. If it is a dot, we decrement the total number of dots (`numDots`), increment the score and remove the dot from the board.
+The code above works as follows: first we make the movement. Then we convert the current maze row into a slice of `rune`s (`[]rune`) and check which character is at the player's column. If it is a dot, we decrement the total number of dots (`numDots`), increment the score, replace that rune with a space (`' '`), and convert the slice back to a `string`.
 
-It's worthwhile to mention that strings in Go are immutable. We couldn't simply assign a space to a given position in a string. It wouldn't work.
+Why `[]rune` instead of slicing the string directly with `maze[row][0:col]`? Two reasons:
 
-Hence, we are using here a trick by creating a new string composed by two slices of the original string. The two slices together make the exact same original string except for one position, that we replace with a space.
+1. **Strings in Go are immutable**: you cannot assign directly to a position in a string (`maze[row][col] = ' '` will not compile).
+2. **Strings in Go store UTF-8 bytes, not characters**: a `rune` represents a single Unicode code point (character). ASCII characters take 1 byte, so raw byte slicing happens to work on plain ASCII mazes, but any multi-byte UTF-8 character (like `★` or an emoji) takes 2 to 4 bytes. Slicing by byte index would split a multi-byte character in half and corrupt the row. Converting to `[]rune` ensures we always index and replace whole characters safely.
 
-For more information about slices, please see [here](https://blog.golang.org/go-slices-usage-and-internals).
+For more information about strings, bytes, and runes in Go, see [Strings, bytes, runes and characters in Go](https://go.dev/blog/strings).
 
 Now we have both game win and game over conditions. Try building a map with just a couple of dots and test the game win. Hit a ghost to test the game over. We are making progress!
 

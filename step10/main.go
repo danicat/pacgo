@@ -11,8 +11,10 @@ import (
 	"math/rand"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strconv"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/danicat/simpleansi"
@@ -45,17 +47,19 @@ const (
 var ghostsStatusMx sync.RWMutex
 var pillMx sync.Mutex
 
+const defaultPillDurationSecs = 10
+
 type config struct {
-	Player           string        `json:"player"`
-	Ghost            string        `json:"ghost"`
-	GhostBlue        string        `json:"ghost_blue"`
-	Wall             string        `json:"wall"`
-	Dot              string        `json:"dot"`
-	Pill             string        `json:"pill"`
-	Death            string        `json:"death"`
-	Space            string        `json:"space"`
-	UseEmoji         bool          `json:"use_emoji"`
-	PillDurationSecs time.Duration `json:"pill_duration_secs"`
+	Player           string `json:"player"`
+	Ghost            string `json:"ghost"`
+	GhostBlue        string `json:"ghost_blue"`
+	Wall             string `json:"wall"`
+	Dot              string `json:"dot"`
+	Pill             string `json:"pill"`
+	Death            string `json:"death"`
+	Space            string `json:"space"`
+	UseEmoji         bool   `json:"use_emoji"`
+	PillDurationSecs int    `json:"pill_duration_secs"`
 }
 
 var cfg config
@@ -73,10 +77,15 @@ func loadConfig(file string) error {
 	}
 	defer f.Close()
 
+	cfg = config{}
 	decoder := json.NewDecoder(f)
 	err = decoder.Decode(&cfg)
 	if err != nil {
 		return err
+	}
+
+	if cfg.PillDurationSecs <= 0 {
+		cfg.PillDurationSecs = defaultPillDurationSecs
 	}
 
 	return nil
@@ -100,19 +109,19 @@ func loadMaze(file string) error {
 	if err := scanner.Err(); err != nil {
 		return err
 	}
-	if len(maze) == 0 || len(maze[0]) == 0 {
+	if len(maze) == 0 || len([]rune(maze[0])) == 0 {
 		return errors.New("maze is empty")
 	}
-	width := len(maze[0])
+	width := len([]rune(maze[0]))
 	for _, line := range maze {
-		if len(line) != width {
+		if len([]rune(line)) != width {
 			return errors.New("maze rows must have equal length")
 		}
 	}
 
 	playerFound := false
 	for row, line := range maze {
-		for col, char := range line {
+		for col, char := range []rune(line) {
 			switch char {
 			case 'P':
 				player = sprite{row, col, row, col}
@@ -181,13 +190,34 @@ func printScreen() {
 	fmt.Println("Score:", score, "\tLives:", livesRemaining)
 }
 
-//concatenate the correct number of player emojis based on lives
+// concatenate the correct number of player emojis based on lives
 func getLivesAsEmoji() string {
 	buf := bytes.Buffer{}
 	for i := lives; i > 0; i-- {
 		buf.WriteString(cfg.Player)
 	}
 	return buf.String()
+}
+
+func parseInput(data []byte) string {
+	if len(data) == 1 && data[0] == 0x1b {
+		return "ESC"
+	}
+	for i := len(data) - 3; i >= 0; i-- {
+		if data[i] == 0x1b && data[i+1] == '[' {
+			switch data[i+2] {
+			case 'A':
+				return "UP"
+			case 'B':
+				return "DOWN"
+			case 'C':
+				return "RIGHT"
+			case 'D':
+				return "LEFT"
+			}
+		}
+	}
+	return ""
 }
 
 func readInput() (string, error) {
@@ -198,28 +228,12 @@ func readInput() (string, error) {
 		return "", err
 	}
 
-	if cnt == 1 && buffer[0] == 0x1b {
-		return "ESC", nil
-	} else if cnt >= 3 {
-		if buffer[0] == 0x1b && buffer[1] == '[' {
-			switch buffer[2] {
-			case 'A':
-				return "UP", nil
-			case 'B':
-				return "DOWN", nil
-			case 'C':
-				return "RIGHT", nil
-			case 'D':
-				return "LEFT", nil
-			}
-		}
-	}
-
-	return "", nil
+	return parseInput(buffer[:cnt]), nil
 }
 
 func makeMove(oldRow, oldCol int, dir string) (newRow, newCol int) {
 	newRow, newCol = oldRow, oldCol
+	width := len([]rune(maze[0]))
 
 	switch dir {
 	case "UP":
@@ -234,17 +248,17 @@ func makeMove(oldRow, oldCol int, dir string) (newRow, newCol int) {
 		}
 	case "RIGHT":
 		newCol = newCol + 1
-		if newCol == len(maze[0]) {
+		if newCol == width {
 			newCol = 0
 		}
 	case "LEFT":
 		newCol = newCol - 1
 		if newCol < 0 {
-			newCol = len(maze[0]) - 1
+			newCol = width - 1
 		}
 	}
 
-	if maze[newRow][newCol] == '#' {
+	if []rune(maze[newRow])[newCol] == '#' {
 		newRow = oldRow
 		newCol = oldCol
 	}
@@ -256,10 +270,12 @@ func movePlayer(dir string) {
 	player.row, player.col = makeMove(player.row, player.col, dir)
 
 	removeDot := func(row, col int) {
-		maze[row] = maze[row][0:col] + " " + maze[row][col+1:]
+		runes := []rune(maze[row])
+		runes[col] = ' '
+		maze[row] = string(runes)
 	}
 
-	switch maze[player.row][player.col] {
+	switch []rune(maze[player.row])[player.col] {
 	case '.':
 		numDots--
 		score++
@@ -298,7 +314,11 @@ func processPill() {
 	}
 	pillGeneration++
 	gen := pillGeneration
-	pillTimer = time.AfterFunc(time.Second*cfg.PillDurationSecs, func() {
+	duration := time.Duration(cfg.PillDurationSecs) * time.Second
+	if duration <= 0 {
+		duration = defaultPillDurationSecs * time.Second
+	}
+	pillTimer = time.AfterFunc(duration, func() {
 		pillMx.Lock()
 		defer pillMx.Unlock()
 		if gen != pillGeneration {
@@ -342,15 +362,10 @@ func processCollisions() {
 	}
 }
 
+var directions = []string{"UP", "DOWN", "RIGHT", "LEFT"}
+
 func drawDirection() string {
-	dir := rand.Intn(4)
-	move := map[int]string{
-		0: "UP",
-		1: "DOWN",
-		2: "RIGHT",
-		3: "LEFT",
-	}
-	return move[dir]
+	return directions[rand.Intn(len(directions))]
 }
 
 func moveGhosts() {
@@ -376,7 +391,7 @@ func cleanup() {
 
 	err := cookedTerm.Run()
 	if err != nil {
-		log.Fatalln("unable to activate cooked mode:", err)
+		log.Println("unable to restore cooked mode:", err)
 	}
 }
 
@@ -386,6 +401,15 @@ func main() {
 	// initialize game
 	initialise()
 	defer cleanup()
+
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sig)
+	go func() {
+		<-sig
+		cleanup()
+		os.Exit(0)
+	}()
 
 	// load resources
 	err := loadMaze(*mazeFile)

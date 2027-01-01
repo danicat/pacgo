@@ -68,10 +68,12 @@ func (p *Player) movePlayer(dir string) {
 	col := p.position.col
 
 	removeDot := func(row, col int) {
-		maze[row] = maze[row][0:col] + " " + maze[row][col+1:]
+		runes := []rune(maze[row])
+		runes[col] = ' '
+		maze[row] = string(runes)
 	}
 
-	switch maze[row][col] {
+	switch []rune(maze[row])[col] {
 	case '.':
 		numDots--
 		p.score++
@@ -105,6 +107,27 @@ func readInput() (string, error) {
 	return readInputFrom(os.Stdin)
 }
 
+func parseInput(data []byte) string {
+	if len(data) == 1 && data[0] == 0x1b {
+		return "ESC"
+	}
+	for i := len(data) - 3; i >= 0; i-- {
+		if data[i] == 0x1b && data[i+1] == '[' {
+			switch data[i+2] {
+			case 'A':
+				return "UP"
+			case 'B':
+				return "DOWN"
+			case 'C':
+				return "RIGHT"
+			case 'D':
+				return "LEFT"
+			}
+		}
+	}
+	return ""
+}
+
 func readInputFrom(r io.Reader) (string, error) {
 	buffer := make([]byte, 100)
 
@@ -113,22 +136,5 @@ func readInputFrom(r io.Reader) (string, error) {
 		return "", err
 	}
 
-	if cnt == 1 && buffer[0] == 0x1b {
-		return "ESC", nil
-	} else if cnt >= 3 {
-		if buffer[0] == 0x1b && buffer[1] == '[' {
-			switch buffer[2] {
-			case 'A':
-				return "UP", nil
-			case 'B':
-				return "DOWN", nil
-			case 'C':
-				return "RIGHT", nil
-			case 'D':
-				return "LEFT", nil
-			}
-		}
-	}
-
-	return "", nil
+	return parseInput(buffer[:cnt]), nil
 }

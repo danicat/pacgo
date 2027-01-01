@@ -26,12 +26,12 @@ func loadMaze(file string) error {
 	if err := scanner.Err(); err != nil {
 		return err
 	}
-	if len(maze) == 0 || len(maze[0]) == 0 {
+	if len(maze) == 0 || len([]rune(maze[0])) == 0 {
 		return errors.New("maze is empty")
 	}
-	width := len(maze[0])
+	width := len([]rune(maze[0]))
 	for _, line := range maze {
-		if len(line) != width {
+		if len([]rune(line)) != width {
 			return errors.New("maze rows must have equal length")
 		}
 	}

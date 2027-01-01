@@ -39,12 +39,6 @@ func (c *Chaser) Move() {
 	}
 }
 
-type Node struct {
-	Point
-	h int
-	g int
-}
-
 func (c *Chaser) drawDirection() string {
 	if len(c.path) == 0 {
 		target := player.position
@@ -80,11 +74,11 @@ func (c *Chaser) find(origin Point, target Point) []string {
 }
 
 func giveDirection(curr, dest Point) string {
-	if curr == dest || len(maze) == 0 || len(maze[0]) == 0 {
+	if curr == dest || len(maze) == 0 || len([]rune(maze[0])) == 0 {
 		return "NOP"
 	}
 	height := len(maze)
-	width := len(maze[0])
+	width := len([]rune(maze[0]))
 	switch {
 	case curr.row == dest.row && (dest.col-curr.col == 1 || (curr.col == width-1 && dest.col == 0)):
 		return "RIGHT"
@@ -143,7 +137,7 @@ func distance(p1, p2 Point) int {
 		dr = wrapped
 	}
 	dc := abs(p1.col - p2.col)
-	if wrapped := len(maze[0]) - dc; wrapped < dc {
+	if wrapped := len([]rune(maze[0])) - dc; wrapped < dc {
 		dc = wrapped
 	}
 	return dr + dc

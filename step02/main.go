@@ -7,6 +7,8 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"os/signal"
+	"syscall"
 
 	"github.com/danicat/simpleansi"
 )
@@ -29,12 +31,12 @@ func loadMaze(file string) error {
 	if err := scanner.Err(); err != nil {
 		return err
 	}
-	if len(maze) == 0 || len(maze[0]) == 0 {
+	if len(maze) == 0 || len([]rune(maze[0])) == 0 {
 		return errors.New("maze is empty")
 	}
-	width := len(maze[0])
+	width := len([]rune(maze[0]))
 	for _, line := range maze {
-		if len(line) != width {
+		if len([]rune(line)) != width {
 			return errors.New("maze rows must have equal length")
 		}
 	}
@@ -49,6 +51,13 @@ func printScreen() {
 	}
 }
 
+func parseInput(data []byte) string {
+	if len(data) == 1 && data[0] == 0x1b {
+		return "ESC"
+	}
+	return ""
+}
+
 func readInput() (string, error) {
 	buffer := make([]byte, 100)
 
@@ -57,11 +66,7 @@ func readInput() (string, error) {
 		return "", err
 	}
 
-	if cnt == 1 && buffer[0] == 0x1b {
-		return "ESC", nil
-	}
-
-	return "", nil
+	return parseInput(buffer[:cnt]), nil
 }
 
 func initialise() {
@@ -80,7 +85,7 @@ func cleanup() {
 
 	err := cookedTerm.Run()
 	if err != nil {
-		log.Fatalln("unable to activate cooked mode:", err)
+		log.Println("unable to restore cooked mode:", err)
 	}
 }
 
@@ -88,6 +93,15 @@ func main() {
 	// initialise game
 	initialise()
 	defer cleanup()
+
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sig)
+	go func() {
+		<-sig
+		cleanup()
+		os.Exit(0)
+	}()
 
 	// load resources
 	err := loadMaze("maze01.txt")

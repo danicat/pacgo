@@ -68,19 +68,19 @@ func loadMaze(file string) error {
     if err := scanner.Err(); err != nil {
         return err
     }
-    if len(maze) == 0 || len(maze[0]) == 0 {
+    if len(maze) == 0 || len([]rune(maze[0])) == 0 {
         return errors.New("maze is empty")
     }
-    width := len(maze[0])
+    width := len([]rune(maze[0]))
     for _, line := range maze {
-        if len(line) != width {
+        if len([]rune(line)) != width {
             return errors.New("maze rows must have equal length")
         }
     }
 
     playerFound := false
     for row, line := range maze {
-        for col, char := range line {
+        for col, char := range []rune(line) {
             switch char {
             case 'P':
                 player = sprite{row, col}
@@ -112,28 +112,32 @@ In this particular case, we are using lowercase symbols for all our variables, t
 
 ## Task 02: Handling arrow key presses
 
-Next, we need to modify `readInput` to handle the arrow keys:
+Next, we need to update `parseInput` to handle the arrow keys:
 
 ```go
-if cnt == 1 && buffer[0] == 0x1b {
-    return "ESC", nil
-} else if cnt >= 3 {
-    if buffer[0] == 0x1b && buffer[1] == '[' {
-        switch buffer[2] {
-        case 'A':
-            return "UP", nil
-        case 'B':
-            return "DOWN", nil
-        case 'C':
-            return "RIGHT", nil
-        case 'D':
-            return "LEFT", nil
+func parseInput(data []byte) string {
+    if len(data) == 1 && data[0] == 0x1b {
+        return "ESC"
+    }
+    for i := len(data) - 3; i >= 0; i-- {
+        if data[i] == 0x1b && data[i+1] == '[' {
+            switch data[i+2] {
+            case 'A':
+                return "UP"
+            case 'B':
+                return "DOWN"
+            case 'C':
+                return "RIGHT"
+            case 'D':
+                return "LEFT"
+            }
         }
     }
+    return ""
 }
 ```
 
-The escape sequence for the arrow keys are 3 bytes long, starting with `ESC+[` and then a letter from A to D.
+The escape sequence for each arrow key is 3 bytes long, starting with `ESC+[` (`0x1b`, `'['`) followed by a letter from `A` to `D`. Scanning `buffer[:cnt]` backwards from the end handles buffered reads cleanly: if several arrow key presses arrive in a single `Read` call, we pick the most recent one instead of lagging behind on stale input. Keeping `parseInput` as a pure function on `[]byte` also makes it easy to unit test.
 
 We now need a function to handle the movement:
 

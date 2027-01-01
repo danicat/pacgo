@@ -144,6 +144,20 @@ Hello, Pac Go!
 
 For the purposes of this tutorial we are using only a single file of code (`main.go`), so you may use either `go build` and run the command or just `go run main.go` as it does both automatically.
 
+### Running the Tests
+
+Each step also includes automated Go tests in `main_test.go`. You can run all tests across the repository from the project root:
+
+```sh
+$ go test ./...
+```
+
+To also check for concurrency data races (especially useful in the later steps that use goroutines and timers), enable Go's race detector:
+
+```sh
+$ go test -race ./...
+```
+
 ### Understanding the program
 
 Now let's have a close look of what the program does.

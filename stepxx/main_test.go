@@ -48,7 +48,7 @@ func TestLoadConfigFrameRateClamping(t *testing.T) {
 	tests := []struct {
 		name string
 		json string
-		want time.Duration
+		want int
 	}{
 		{name: "zero defaults to 5", json: `{"frame_rate": 0}`, want: 5},
 		{name: "negative clamped to 1", json: `{"frame_rate": -10}`, want: 1},
@@ -189,4 +189,127 @@ func TestPlayerKillAndInputReader(t *testing.T) {
 		t.Fatal("timed out waiting for input reader goroutine to exit after ESC")
 	}
 	_ = pw.Close()
+}
+
+func TestPathFinderWalkAndGiveDirection(t *testing.T) {
+	// Maze with an obstacle forcing a detour around a wall.
+	maze = []string{
+		"#######",
+		"#  #  #",
+		"#  #  #",
+		"#     #",
+		"#######",
+	}
+
+	var pf PathFinder
+	start := Point{1, 1}
+	target := Point{1, 5}
+	path := pf.walk(start, target)
+	if len(path) == 0 {
+		t.Fatal("expected non-empty path around wall, got empty")
+	}
+	if path[0] != target {
+		t.Fatalf("expected path[0] to be target %v, got %v", target, path[0])
+	}
+
+	c := NewChaser(start.row, start.col, "C")
+	dirs := c.find(start, target)
+	if len(dirs) != len(path) {
+		t.Fatalf("expected %d directions, got %d (%v)", len(path), len(dirs), dirs)
+	}
+
+	// Follow the returned directions and verify we reach the target legally.
+	cur := start
+	for _, d := range dirs {
+		next := makeMove(cur, d)
+		if next == cur {
+			t.Fatalf("chaser hit a wall or failed to move from %v with dir %q", cur, d)
+		}
+		cur = next
+	}
+	if cur != target {
+		t.Fatalf("expected following directions %v to reach %v, ended at %v", dirs, target, cur)
+	}
+
+	// Start == target returns empty path.
+	if empty := pf.walk(start, start); len(empty) != 0 {
+		t.Fatalf("expected empty path when start == target, got %v", empty)
+	}
+
+	// Cardinal and invalid giveDirection checks.
+	dirTests := []struct {
+		curr, dest Point
+		want       string
+	}{
+		{Point{2, 2}, Point{1, 2}, "UP"},
+		{Point{2, 2}, Point{3, 2}, "DOWN"},
+		{Point{2, 2}, Point{2, 1}, "LEFT"},
+		{Point{2, 2}, Point{2, 3}, "RIGHT"},
+		{Point{2, 2}, Point{2, 2}, "NOP"},
+		{Point{1, 1}, Point{3, 5}, "NOP"},
+	}
+	for _, tc := range dirTests {
+		if got := giveDirection(tc.curr, tc.dest); got != tc.want {
+			t.Fatalf("giveDirection(%v, %v) = %q, want %q", tc.curr, tc.dest, got, tc.want)
+		}
+	}
+}
+
+func TestPlayerMovementAndUTF8DotRemoval(t *testing.T) {
+	maze = []string{
+		"#####",
+		"#★P.X",
+		"#####",
+	}
+	numDots = 1
+	p := NewPlayer(1, 2, 1, "P")
+
+	// Hitting a wall keeps position unchanged.
+	p.movePlayer("UP")
+	if p.position != (Point{1, 2}) {
+		t.Fatalf("expected wall collision to keep player at (1,2), got %v", p.position)
+	}
+
+	// Moving right eats the dot without corrupting the multi-byte UTF-8 rune.
+	p.movePlayer("RIGHT")
+	if p.position != (Point{1, 3}) || numDots != 0 || p.score != 1 {
+		t.Fatalf("unexpected state after eating dot: pos=%v numDots=%d score=%d", p.position, numDots, p.score)
+	}
+	if maze[1] != "#★P X" {
+		t.Fatalf("expected maze row %q, got %q", "#★P X", maze[1])
+	}
+
+	// Moving right again eats the pill.
+	p.movePlayer("RIGHT")
+	if p.position != (Point{1, 4}) || p.score != 11 {
+		t.Fatalf("unexpected state after eating pill: pos=%v score=%d", p.position, p.score)
+	}
+	if maze[1] != "#★P  " {
+		t.Fatalf("expected maze row %q, got %q", "#★P  ", maze[1])
+	}
+}
+
+func TestParseInput(t *testing.T) {
+	tests := []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{name: "esc", data: []byte{0x1b}, want: "ESC"},
+		{name: "up", data: []byte{0x1b, '[', 'A'}, want: "UP"},
+		{name: "down", data: []byte{0x1b, '[', 'B'}, want: "DOWN"},
+		{name: "right", data: []byte{0x1b, '[', 'C'}, want: "RIGHT"},
+		{name: "left", data: []byte{0x1b, '[', 'D'}, want: "LEFT"},
+		{name: "buffered multiple arrows uses latest", data: []byte{0x1b, '[', 'A', 0x1b, '[', 'C'}, want: "RIGHT"},
+		{name: "truncated escape", data: []byte{0x1b, '['}, want: ""},
+		{name: "unknown key", data: []byte("x"), want: ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := parseInput(tc.data); got != tc.want {
+				t.Fatalf("parseInput(%x) = %q, want %q", tc.data, got, tc.want)
+			}
+		})
+	}
 }

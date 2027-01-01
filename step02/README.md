@@ -69,12 +69,14 @@ func cleanup() {
 
     err := cookedTerm.Run()
     if err != nil {
-        log.Fatalln("unable to restore cooked mode:", err)
+        log.Println("unable to restore cooked mode:", err)
     }
 }
 ```
 
-Now we need to call both functions in the `main` function:
+Notice that `cleanup` uses `log.Println` instead of `log.Fatalln`. Because `cleanup` runs inside a `defer` statement, calling `log.Fatalln` (which immediately calls `os.Exit(1)`) would abort any other deferred cleanup functions waiting to run.
+
+Now we need to call both functions in `main`, and also listen for interrupt (`Ctrl+C`) and termination (`SIGTERM`) signals using Go's `os/signal` package. Without a signal handler, pressing `Ctrl+C` terminates the process immediately without running deferred calls, which would leave your terminal stuck in cbreak mode with echo disabled:
 
 ```go
 func main() {
@@ -82,9 +84,20 @@ func main() {
     initialise()
     defer cleanup()
 
+    sig := make(chan os.Signal, 1)
+    signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+    defer signal.Stop(sig)
+    go func() {
+        <-sig
+        cleanup()
+        os.Exit(0)
+    }()
+
     // load resources
     // ...
 ```
+
+When `Ctrl+C` or `SIGTERM` arrives, the signal handler runs `cleanup()` to restore cooked mode and echo before exiting cleanly. On a normal exit (such as pressing `ESC`), `defer signal.Stop(sig)` unregisters the handler and `defer cleanup()` restores the terminal.
 
 ## Task 03: Reading from Stdin
 
@@ -93,6 +106,13 @@ The process of reading from the standard input involves calling the function `os
 The `os.Stdin.Read` returns two values: the number of bytes read and an error value. Have a look at the code for the `readInput` function below:
 
 ```go
+func parseInput(data []byte) string {
+    if len(data) == 1 && data[0] == 0x1b {
+        return "ESC"
+    }
+    return ""
+}
+
 func readInput() (string, error) {
     buffer := make([]byte, 100)
 
@@ -101,11 +121,7 @@ func readInput() (string, error) {
         return "", err
     }
 
-    if cnt == 1 && buffer[0] == 0x1b {
-        return "ESC", nil
-    }
-
-    return "", nil
+    return parseInput(buffer[:cnt]), nil
 }
 ```
 
@@ -180,10 +196,8 @@ func printScreen() {
 }
 ```
 
-Now run the game again and try hitting the `ESC` key.
+Now run the game again and try hitting the `ESC` key or `Ctrl+C`. Because we registered a signal handler, both exit paths restore your terminal to normal cooked mode cleanly.
 
-Please note that if you hit Ctrl+C by any chance the program will terminate without calling the cleanup function, so you won't be able to see what you are typing in the terminal (because of the `-echo` flag).
-
-If you get into that situation either close the terminal and reopen it or just run the game again and exit gracefully using the `ESC` key.
+(Tip: if a terminal program is ever force-killed with `SIGKILL` and leaves your shell without echo, you can run `stty sane` or `reset` to restore it.)
 
 [Take me to step 03!](../step03/README.md)

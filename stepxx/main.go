@@ -8,15 +8,17 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/danicat/simpleansi"
 )
 
 const (
-	defaultFrameRate time.Duration = 5
-	minFrameRate     time.Duration = 1
-	maxFrameRate     time.Duration = 60
+	defaultFrameRate = 5
+	minFrameRate     = 1
+	maxFrameRate     = 60
 )
 
 var (
@@ -29,16 +31,16 @@ var sprites []Sprite
 
 // Config holds the emoji configuration
 type Config struct {
-	Player    string        `json:"player"`
-	Ghost     string        `json:"ghost"`
-	Wall      string        `json:"wall"`
-	Dot       string        `json:"dot"`
-	Pill      string        `json:"pill"`
-	Death     string        `json:"death"`
-	Space     string        `json:"space"`
-	Chaser    string        `json:"chaser"`
-	UseEmoji  bool          `json:"use_emoji"`
-	FrameRate time.Duration `json:"frame_rate"`
+	Player    string `json:"player"`
+	Ghost     string `json:"ghost"`
+	Wall      string `json:"wall"`
+	Dot       string `json:"dot"`
+	Pill      string `json:"pill"`
+	Death     string `json:"death"`
+	Space     string `json:"space"`
+	Chaser    string `json:"chaser"`
+	UseEmoji  bool   `json:"use_emoji"`
+	FrameRate int    `json:"frame_rate"`
 }
 
 var cfg Config
@@ -88,18 +90,18 @@ func loadMaze() error {
 	if err := scanner.Err(); err != nil {
 		return err
 	}
-	if len(maze) == 0 || len(maze[0]) == 0 {
+	if len(maze) == 0 || len([]rune(maze[0])) == 0 {
 		return errors.New("maze is empty")
 	}
-	width := len(maze[0])
+	width := len([]rune(maze[0]))
 	for _, line := range maze {
-		if len(line) != width {
+		if len([]rune(line)) != width {
 			return errors.New("maze rows must have equal length")
 		}
 	}
 
 	for row, line := range maze {
-		for col, char := range line {
+		for col, char := range []rune(line) {
 			switch char {
 			case 'P':
 				player = NewPlayer(row, col, 1, cfg.Player)
@@ -157,6 +159,15 @@ func main() {
 	initialise()
 	defer cleanup()
 
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sig)
+	go func() {
+		<-sig
+		cleanup()
+		os.Exit(0)
+	}()
+
 	// load resources
 	err := loadConfig()
 	if err != nil {
@@ -174,7 +185,7 @@ func main() {
 	player.input = startInputReader(os.Stdin)
 
 	// game loop
-	ticker := time.NewTicker(time.Second / cfg.FrameRate)
+	ticker := time.NewTicker(time.Second / time.Duration(cfg.FrameRate))
 	defer ticker.Stop()
 
 	for {

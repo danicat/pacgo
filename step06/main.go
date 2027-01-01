@@ -8,6 +8,8 @@ import (
 	"math/rand"
 	"os"
 	"os/exec"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/danicat/simpleansi"
@@ -43,19 +45,19 @@ func loadMaze(file string) error {
 	if err := scanner.Err(); err != nil {
 		return err
 	}
-	if len(maze) == 0 || len(maze[0]) == 0 {
+	if len(maze) == 0 || len([]rune(maze[0])) == 0 {
 		return errors.New("maze is empty")
 	}
-	width := len(maze[0])
+	width := len([]rune(maze[0]))
 	for _, line := range maze {
-		if len(line) != width {
+		if len([]rune(line)) != width {
 			return errors.New("maze rows must have equal length")
 		}
 	}
 
 	playerFound := false
 	for row, line := range maze {
-		for col, char := range line {
+		for col, char := range []rune(line) {
 			switch char {
 			case 'P':
 				player = sprite{row, col}
@@ -102,6 +104,27 @@ func printScreen() {
 	fmt.Println("Score:", score, "\tLives:", lives)
 }
 
+func parseInput(data []byte) string {
+	if len(data) == 1 && data[0] == 0x1b {
+		return "ESC"
+	}
+	for i := len(data) - 3; i >= 0; i-- {
+		if data[i] == 0x1b && data[i+1] == '[' {
+			switch data[i+2] {
+			case 'A':
+				return "UP"
+			case 'B':
+				return "DOWN"
+			case 'C':
+				return "RIGHT"
+			case 'D':
+				return "LEFT"
+			}
+		}
+	}
+	return ""
+}
+
 func readInput() (string, error) {
 	buffer := make([]byte, 100)
 
@@ -110,28 +133,12 @@ func readInput() (string, error) {
 		return "", err
 	}
 
-	if cnt == 1 && buffer[0] == 0x1b {
-		return "ESC", nil
-	} else if cnt >= 3 {
-		if buffer[0] == 0x1b && buffer[1] == '[' {
-			switch buffer[2] {
-			case 'A':
-				return "UP", nil
-			case 'B':
-				return "DOWN", nil
-			case 'C':
-				return "RIGHT", nil
-			case 'D':
-				return "LEFT", nil
-			}
-		}
-	}
-
-	return "", nil
+	return parseInput(buffer[:cnt]), nil
 }
 
 func makeMove(oldRow, oldCol int, dir string) (newRow, newCol int) {
 	newRow, newCol = oldRow, oldCol
+	width := len([]rune(maze[0]))
 
 	switch dir {
 	case "UP":
@@ -146,17 +153,17 @@ func makeMove(oldRow, oldCol int, dir string) (newRow, newCol int) {
 		}
 	case "RIGHT":
 		newCol = newCol + 1
-		if newCol == len(maze[0]) {
+		if newCol == width {
 			newCol = 0
 		}
 	case "LEFT":
 		newCol = newCol - 1
 		if newCol < 0 {
-			newCol = len(maze[0]) - 1
+			newCol = width - 1
 		}
 	}
 
-	if maze[newRow][newCol] == '#' {
+	if []rune(maze[newRow])[newCol] == '#' {
 		newRow = oldRow
 		newCol = oldCol
 	}
@@ -166,24 +173,21 @@ func makeMove(oldRow, oldCol int, dir string) (newRow, newCol int) {
 
 func movePlayer(dir string) {
 	player.row, player.col = makeMove(player.row, player.col, dir)
-	switch maze[player.row][player.col] {
+	runes := []rune(maze[player.row])
+	switch runes[player.col] {
 	case '.':
 		numDots--
 		score++
 		// Remove dot from the maze
-		maze[player.row] = maze[player.row][0:player.col] + " " + maze[player.row][player.col+1:]
+		runes[player.col] = ' '
+		maze[player.row] = string(runes)
 	}
 }
 
+var directions = []string{"UP", "DOWN", "RIGHT", "LEFT"}
+
 func drawDirection() string {
-	dir := rand.Intn(4)
-	move := map[int]string{
-		0: "UP",
-		1: "DOWN",
-		2: "RIGHT",
-		3: "LEFT",
-	}
-	return move[dir]
+	return directions[rand.Intn(len(directions))]
 }
 
 func moveGhosts() {
@@ -209,7 +213,7 @@ func cleanup() {
 
 	err := cookedTerm.Run()
 	if err != nil {
-		log.Fatalln("unable to activate cooked mode:", err)
+		log.Println("unable to restore cooked mode:", err)
 	}
 }
 
@@ -217,6 +221,15 @@ func main() {
 	// initialise game
 	initialise()
 	defer cleanup()
+
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sig)
+	go func() {
+		<-sig
+		cleanup()
+		os.Exit(0)
+	}()
 
 	// load resources
 	err := loadMaze("maze01.txt")

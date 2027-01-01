@@ -165,10 +165,12 @@ func movePlayer(dir string) {
     player.row, player.col = makeMove(player.row, player.col, dir)
 
     removeDot := func(row, col int) {
-        maze[row] = maze[row][0:col] + " " + maze[row][col+1:]
+        runes := []rune(maze[row])
+        runes[col] = ' '
+        maze[row] = string(runes)
     }
 
-    switch maze[player.row][player.col] {
+    switch []rune(maze[player.row])[player.col] {
     case '.':
         numDots--
         score++

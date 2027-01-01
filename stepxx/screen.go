@@ -25,7 +25,7 @@ func cleanup() {
 
 	err := cookedTerm.Run()
 	if err != nil {
-		log.Fatalln("unable to activate cooked mode:", err)
+		log.Println("unable to restore cooked mode:", err)
 	}
 }
 
